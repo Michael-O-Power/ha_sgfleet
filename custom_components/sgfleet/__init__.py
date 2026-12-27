@@ -77,6 +77,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SgfleetConfigEntry) -> b
     entry.runtime_data = coordinator
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
 
+    _async_ensure_vehicle_devices(hass, entry, coordinator)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _async_sync_linked_vehicle_devices(hass, entry, coordinator)
     await async_register_services(hass)
@@ -98,6 +99,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: SgfleetConfigEntry) -> b
     return True
 
 
+def _async_ensure_vehicle_devices(
+    hass: HomeAssistant,
+    entry: SgfleetConfigEntry,
+    coordinator: SgfleetDataUpdateCoordinator,
+) -> None:
+    """Ensure parent SG Fleet vehicle devices exist before child platforms register."""
+    if not coordinator.data:
+        return
+
+    dev_reg = dr.async_get(hass)
+    for vehicle_guid, vdata in coordinator.data.vehicles.items():
+        dev_reg.async_get_or_create(
+            config_entry_id=entry.entry_id,
+            identifiers={(DOMAIN, vehicle_guid)},
+            name=vdata.display_name,
+        )
+
+
 def _async_sync_linked_vehicle_devices(
     hass: HomeAssistant,
     entry: SgfleetConfigEntry,
@@ -112,7 +131,9 @@ def _async_sync_linked_vehicle_devices(
     target_device = dev_reg.async_get(raw_linked_id) if raw_linked_id else None
 
     for vehicle_guid in coordinator.data.vehicles:
-        sg_device = dev_reg.async_get_device(identifiers={(DOMAIN, vehicle_guid)})
+        sg_device = dev_reg.async_get_device_by_identifier(
+            (DOMAIN, vehicle_guid), entry.entry_id
+        )
         if sg_device is None:
             continue
 
